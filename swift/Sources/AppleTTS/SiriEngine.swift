@@ -100,14 +100,12 @@ final class SiriEngine {
         ) -> NSObject
         let function = unsafeBitCast(implementation, to: Function.self)
 
+        // The engine reads frontend.cfg relative to the voice path. Given the `.asset` directory
+        // it silently falls back to the legacy frontend, and hydra-frontend voices (en-US/GB/IN)
+        // then fail every synthesis with `map::at: key not found`.
+        let assetData = voicePath.appendingPathComponent("AssetData").path as NSString
         var error: NSObject?
-        let instance = function(
-            allocIns,
-            selector,
-            voicePath.path as NSString,
-            voicePath.appendingPathComponent("AssetData").path as NSString,
-            &error
-        )
+        let instance = function(allocIns, selector, assetData, assetData, &error)
 
         if let error = error as? NSError {
             throw SiriEngineError.engineInitFailed(error.localizedDescription)

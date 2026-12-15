@@ -142,25 +142,11 @@ struct SystemVoiceDiscoveryTests {
         #expect(systemVoice(atAssetDirectory: asset) != nil)
     }
 
-    @Test("rejects voices that force the hydra frontend")
+    @Test("accepts voices that force the hydra frontend")
     func hydraFrontendBundle() throws {
-        // Voices whose frontend.cfg sets force_hydra_fe need the shared
-        // com.apple.siri.tts.resource.<lang> bundle, which the in-process engine can't load on
-        // macOS 26 — synthesis fails with `map::at: key not found`. They must be refused up front.
         let asset = try makeAssetBundle(
             specifier: "com.apple.siri.tts.voice.en_US.damon.natural.premium",
             frontendConfig: #"{"locale": "en-US", "force_hydra_fe": true}"#
-        )
-        defer { try? FileManager.default.removeItem(at: asset.deletingLastPathComponent()) }
-
-        #expect(systemVoice(atAssetDirectory: asset) == nil)
-    }
-
-    @Test("accepts voices whose frontend config does not force hydra")
-    func nonHydraFrontendBundle() throws {
-        let asset = try makeAssetBundle(
-            specifier: "com.apple.siri.tts.voice.en_IE.aidan.natural.premium",
-            frontendConfig: #"{"locale": "en-IE", "force_hydra_fe": false}"#
         )
         defer { try? FileManager.default.removeItem(at: asset.deletingLastPathComponent()) }
 
