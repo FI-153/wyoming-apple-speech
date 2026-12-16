@@ -13,6 +13,9 @@ _LOGGER = logging.getLogger(__name__)
 # Pipe buffer limit for worker stdout; audio frames can be large.
 _STREAM_LIMIT = 8 * 1024 * 1024
 
+# Each probe preloads a full neural model, so cap how many load at once.
+_PROBE_CONCURRENCY = 4
+
 # PCM format the Siri engine produces for current neural voices; used for the
 # audio envelope when no frame was produced (e.g. empty input). Actual frames
 # carry their own format.
@@ -88,6 +91,54 @@ async def discover_tts_voices(bin_path: str) -> list[SiriVoice]:
     except (json.JSONDecodeError, TypeError, OSError) as exc:
         _LOGGER.warning("TTS voice discovery failed: %s", exc)
     return []
+
+
+async def find_loadable_voices(bin_path: str, voices: list[SiriVoice]) -> list[SiriVoice]:
+    """Keep only the voices the Siri engine can actually load.
+
+    Discovery lists every installed voice, but some fail to load on a given
+    machine (e.g. a neural model the engine cannot run). Each voice is
+    preloaded in its own worker because a failed load poisons the worker's
+    process.
+
+    Args:
+        bin_path: Path to the apple-tts Swift CLI binary.
+        voices: Discovered voices to probe.
+
+    Returns:
+        The loadable voices, in discovery order.
+    """
+    semaphore = asyncio.Semaphore(_PROBE_CONCURRENCY)
+
+    async def can_load(voice: SiriVoice) -> bool:
+        worker = TtsWorker(bin_path, preload_voice_path=voice.path)
+        async with semaphore:
+            try:
+                await worker.start()
+            except TtsWorkerError as exc:
+                _LOGGER.warning(
+                    "Hiding TTS voice '%s': the Siri engine cannot load it: %s",
+                    voice.voice_id,
+                    exc,
+                )
+                return False
+            finally:
+                await worker.stop()
+        return True
+
+    results = await asyncio.gather(*(can_load(voice) for voice in voices))
+    loadable = [voice for voice, ok in zip(voices, results) if ok]
+    if voices and not loadable:
+        _LOGGER.warning(
+            "TTS disabled: none of the %d Siri voice(s) could be loaded. The usual"
+            " cause is that the Python running this server (%s) lacks Full Disk"
+            " Access. Grant it in System Settings → Privacy & Security → Full Disk"
+            " Access and restart the service; re-grant after every Python upgrade"
+            " (the path changes). See the README's TTS section.",
+            len(voices),
+            sys.executable,
+        )
+    return loadable
 
 
 def resolve_voice(
@@ -200,6 +251,7 @@ class TtsWorker:
         self._preload_voice_path = preload_voice_path
         self._process: Optional[asyncio.subprocess.Process] = None
         self._stderr_task: Optional[asyncio.Task] = None
+        self._last_stderr_line = ""
 
     @property
     def is_alive(self) -> bool:
@@ -236,20 +288,13 @@ class TtsWorker:
         try:
             header = await asyncio.wait_for(self._read_header(), timeout=timeout)
         except (asyncio.TimeoutError, TtsWorkerError) as exc:
+            if not isinstance(exc, asyncio.TimeoutError) and self._stderr_task:
+                # The worker died: let the drain task read its last error line.
+                await asyncio.wait({self._stderr_task}, timeout=1)
             await self.stop()
             message = f"worker did not become ready: {exc}"
-            if not isinstance(exc, asyncio.TimeoutError):
-                # The worker's output pipe broke, i.e. the process died at
-                # startup — the signature of the Python binary lacking Full
-                # Disk Access (Siri voices load a TCC-protected model cache).
-                message += (
-                    " — a TTS worker dying at startup usually means the Python"
-                    f" running this server ({sys.executable}) lacks Full Disk"
-                    " Access. Grant it in System Settings → Privacy & Security"
-                    " → Full Disk Access and restart the service; re-grant"
-                    " after every Python upgrade (the path changes). See the"
-                    " README's TTS section."
-                )
+            if self._last_stderr_line:
+                message += f" ({self._last_stderr_line})"
             raise TtsWorkerError(message) from exc
 
         if header.get("type") != "ready":
@@ -362,7 +407,10 @@ class TtsWorker:
         assert self._process is not None and self._process.stderr is not None
         try:
             while line := await self._process.stderr.readline():
-                _LOGGER.debug("%s", line.decode(errors="replace").rstrip())
+                text = line.decode(errors="replace").rstrip()
+                _LOGGER.debug("%s", text)
+                if text:
+                    self._last_stderr_line = text
         except (asyncio.CancelledError, ValueError):
             pass
 

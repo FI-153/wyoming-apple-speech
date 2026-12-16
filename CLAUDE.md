@@ -35,8 +35,9 @@ Speech framework) and Siri text-to-speech to Home Assistant's Voice pipeline.
   transcript right after `audio-stop`. Any streaming failure falls back to the buffered
   one-shot transcription path (audio is always buffered in parallel). For TTS, `tts.py`
   keeps a pool of pre-warmed `apple-tts` workers (acquire triggers a background replacement
-  spawn) and the handler serves both legacy `synthesize` and streaming
-  `synthesize-start/chunk/stop` with sentence-level incremental synthesis.
+  spawn); at startup each discovered voice is preloaded once in its own worker and voices that
+  fail to load are hidden from Home Assistant; the handler serves both legacy `synthesize` and
+  streaming `synthesize-start/chunk/stop` with sentence-level incremental synthesis.
 - **scripts/** — Install and uninstall scripts for the launchd service.
 - **packaging/** — Release tooling: `build-release-tarball.sh` produces the
   GitHub release artifact; `formula.rb.template` + `python-resources.rb` are
