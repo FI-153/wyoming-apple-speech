@@ -141,6 +141,7 @@ of simultaneous voice satellites.
 | A voice doesn't show up in Home Assistant | Its bundle isn't fully downloaded → select that exact voice slot in System Settings, wait for the download, restart the service. Verify with `apple-tts --list-voices` |
 | Nothing transcribes | Speech Recognition permission was denied → allow it under **System Settings → Privacy & Security → Speech Recognition** |
 | Server gone after a reboot | The launchd service runs per-user → enable [automatic login](https://support.apple.com/en-us/102316) |
+| Home Assistant can't reach the server while the Mac sleeps (connections to port 10300 time out) | macOS suspends the service during sleep, and **Wake for network access** doesn't always wake a Mac on Wi-Fi → turn on **Prevent automatic sleeping when the display is off** in **System Settings → Energy** (on a laptop: **Prevent automatic sleeping on power adapter when the display is off** in **System Settings → Battery**) |
 | Anything else | Check the log: `$(brew --prefix)/var/log/wyoming-apple-speech.log`, and add `--debug` to `EXTRA_ARGS` |
 
 ## Manual install
