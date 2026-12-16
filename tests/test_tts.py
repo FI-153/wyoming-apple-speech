@@ -2,8 +2,10 @@
 
 import asyncio
 import json
+import logging
 import stat
 import sys
+from dataclasses import replace
 
 import pytest
 
@@ -14,6 +16,7 @@ from wyoming_apple_speech.tts import (
     TtsWorkerError,
     TtsWorkerPool,
     discover_tts_voices,
+    find_loadable_voices,
     resolve_voice,
 )
 
@@ -27,6 +30,10 @@ def frame(header, payload=b""):
     sys.stdout.buffer.flush()
 
 if "--fail-start" in sys.argv:
+    sys.exit(1)
+
+if "--preload-voice" in sys.argv and "broken" in sys.argv[sys.argv.index("--preload-voice") + 1]:
+    sys.stderr.write("Error: preload failed: BNNS execution failed with return code -1\\n")
     sys.exit(1)
 
 frame({"type": "ready"})
@@ -212,17 +219,38 @@ async def test_worker_start_failure_raises():
         await failing.start(timeout=5)
 
 
-async def test_worker_immediate_death_hints_full_disk_access(tmp_path):
-    """A worker dying before its ready line is the Full Disk Access signature:
-    the error must name the fix and the exact Python binary to grant."""
-    path = tmp_path / "dying-apple-tts"
-    path.write_text("#!/bin/sh\nexit 1\n")
-    path.chmod(path.stat().st_mode | stat.S_IEXEC)
-
-    worker = TtsWorker(str(path))
-    with pytest.raises(TtsWorkerError, match="Full Disk Access") as excinfo:
+async def test_worker_startup_failure_reports_worker_error(fake_worker_bin):
+    """The worker's own stderr explains a startup death; a guessed cause would mislead."""
+    worker = TtsWorker(fake_worker_bin, preload_voice_path="/assets/broken.asset")
+    with pytest.raises(TtsWorkerError, match="BNNS execution failed") as excinfo:
         await worker.start(timeout=10)
-    assert sys.executable in str(excinfo.value)
+    assert "Full Disk Access" not in str(excinfo.value)
+
+
+# --- find_loadable_voices ---
+
+
+async def test_find_loadable_voices_hides_voices_that_fail_to_load(
+    fake_worker_bin, voices, caplog
+):
+    broken = replace(voices[0], name="broken", path="/assets/broken.asset")
+    with caplog.at_level(logging.WARNING):
+        loadable = await find_loadable_voices(fake_worker_bin, [broken, *voices])
+    assert loadable == voices
+    assert broken.voice_id in caplog.text
+    assert "BNNS execution failed" in caplog.text
+    assert "Full Disk Access" not in caplog.text
+
+
+async def test_find_loadable_voices_hints_full_disk_access_when_none_load(
+    fake_worker_bin, voices, caplog
+):
+    """If no voice loads, missing Full Disk Access is the usual cause: name the binary to grant."""
+    broken = [replace(voice, path=f"/assets/broken-{voice.name}.asset") for voice in voices]
+    with caplog.at_level(logging.WARNING):
+        assert await find_loadable_voices(fake_worker_bin, broken) == []
+    assert "Full Disk Access" in caplog.text
+    assert sys.executable in caplog.text
 
 
 # --- TtsWorkerPool ---

@@ -98,7 +98,7 @@ Useful `EXTRA_ARGS` flags:
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--tts-voice <name>` | first discovered voice | Default voice when Home Assistant doesn't pick one |
+| `--tts-voice <name>` | first voice that loads | Default voice when Home Assistant doesn't pick one |
 | `--tts-rate <x>` | `1.0` | Speaking-rate multiplier (also `--tts-pitch`, `--tts-volume`) |
 | `--tts-idle-workers <n>` | `1` | Pre-warmed TTS engines kept ready |
 | `--no-tts` | off | Disable TTS even when voices are available |
@@ -139,6 +139,7 @@ of simultaneous voice satellites.
 | TTS is silent; Home Assistant logs `invalid start code [0][0][0][0] in RIFF header` | Full Disk Access is missing → [grant it](#enable-siri-voices-tts) and restart the service |
 | TTS stopped working after a `brew upgrade` | The Python path changed with the new version → re-grant Full Disk Access to the new path |
 | A voice doesn't show up in Home Assistant | Its bundle isn't fully downloaded → select that exact voice slot in System Settings, wait for the download, restart the service. Verify with `apple-tts --list-voices` |
+| A voice in `apple-tts --list-voices` doesn't show up in Home Assistant | The Siri engine can't load it on this Mac, so the server hides it. The log shows `Hiding TTS voice '<id>'` with the engine's error → use another voice |
 | Nothing transcribes | Speech Recognition permission was denied → allow it under **System Settings → Privacy & Security → Speech Recognition** |
 | Server gone after a reboot | The launchd service runs per-user → enable [automatic login](https://support.apple.com/en-us/102316) |
 | Home Assistant can't reach the server while the Mac sleeps (connections to port 10300 time out) | macOS suspends the service during sleep, and **Wake for network access** doesn't always wake a Mac on Wi-Fi → turn on **Prevent automatic sleeping when the display is off** in **System Settings → Energy** (on a laptop: **Prevent automatic sleeping on power adapter when the display is off** in **System Settings → Battery**) |
