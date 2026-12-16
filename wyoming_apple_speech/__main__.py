@@ -24,6 +24,7 @@ from .tts import (
     TtsService,
     TtsWorkerPool,
     discover_tts_voices,
+    find_loadable_voices,
     resolve_voice,
 )
 
@@ -302,7 +303,8 @@ async def main() -> None:
     tts_service: TtsService | None = None
     tts_programs: list[TtsProgram] = []
     if not args.no_tts:
-        tts_voices = await discover_tts_voices(args.apple_tts_bin)
+        discovered_voices = await discover_tts_voices(args.apple_tts_bin)
+        tts_voices = await find_loadable_voices(args.apple_tts_bin, discovered_voices)
         if tts_voices:
             default_voice = resolve_voice(tts_voices, name=args.tts_voice)
             if default_voice is None:
@@ -334,7 +336,7 @@ async def main() -> None:
                 len(tts_voices),
                 default_voice.voice_id,
             )
-        else:
+        elif not discovered_voices:
             _LOGGER.warning(
                 "TTS disabled: no system Siri voices found. Select a Siri voice in "
                 "System Settings → Siri (or Spoken Content) to enable it."
